@@ -72,7 +72,7 @@
           var incoming=parsed&&parsed.format==='namskraning-backup'?parsed.data:parsed;
           if(!incoming||!Array.isArray(incoming.students)||!incoming.schedule||!incoming.records)throw new Error('invalid');
           if(!confirm('Hlaða þessari skráningu inn? Núverandi gögn á þessu tæki verða yfirskrifuð.'))return;
-          db=incoming;
+          entries(incoming);db=incoming;
           if(!db.attendance)db.attendance={};
           if(!db.attendanceConfig)db.attendanceConfig={};
           for(var i=0;i<7;i++)db.attendanceConfig[i]={enabled:true};
@@ -123,7 +123,7 @@
     var tbody=table.querySelector('tbody'),thead=table.querySelector('thead');
     if(!tbody||!thead)return;
     var firstData=tbody.querySelector('input[data-done]');
-    if(!firstData)return;
+    if(!firstData||thead.querySelector('tr[data-daily-tools]'))return;
 
     table.dataset.selectAllReady='true';
 
@@ -188,7 +188,7 @@
       ensureNormalSelectAll();
     }
 
-    loadScriptOnce('script[data-auto-follow-loader]','./auto-follow.js?v=1','data-auto-follow-loader');
+    loadScriptOnce('script[data-auto-follow-loader]','./auto-follow.js?v=3','data-auto-follow-loader');
     loadScriptOnce('script[data-same-name-sync]','./same-name-sync.js?v=1','data-same-name-sync');
     loadScriptOnce('script[data-timetable-grid]','./timetable-grid.js?v=1','data-timetable-grid');
   }

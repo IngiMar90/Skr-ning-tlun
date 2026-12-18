@@ -674,6 +674,27 @@
           margin-bottom: 8px;
         }
       }
+      #today .tbl thead {
+        position: sticky;
+        top: 0;
+        z-index: 4;
+      }
+      #today .tbl thead th:not(:first-child) {
+        position: static;
+      }
+      #today .tbl thead th:first-child {
+        top: auto;
+      }
+      #today .tbl .hit {
+        padding: 0 !important;
+      }
+      #dateLabel.away {
+        display: block !important;
+      }
+      #today .tbl td,
+      #today .tbl th {
+        padding: 5px;
+      }
     </style>
   </head>
   <body>
@@ -723,6 +744,9 @@
                 <h2>Dagleg skráning</h2>
               </div>
               <div class="date-nav">
+                <button id="currentTimeBtn" class="btn primary">
+                  Núverandi tími
+                </button>
                 <button id="prev" class="btn">‹ Dagur</button
                 ><button id="todayBtn" class="btn primary">Í dag</button
                 ><button id="next" class="btn">Dagur ›</button
@@ -1171,7 +1195,7 @@
               .map(
                 (l) =>
                   `<div class="lesson"><div class="lesson-head"><div><div class="lesson-name">${esc(l.name)}</div><div class="lesson-time">${l.from}–${l.to}</div></div><div class="lesson-tools"><button class="btn" data-toggle="${l.id}">${l.open === false ? "Opna verkefni" : "Fela verkefni"}</button><button class="btn danger" data-del="${l.id}">Eyða tíma</button></div></div><div class="lesson-body ${l.open === false ? "hidden" : ""}">${
-                    l.series && siblings(l).length > 1
+                    !l.syncSameName && l.series && siblings(l).length > 1
                       ? '<label class="series"><input type="checkbox" ' +
                         (singleDay.has(l.id) ? "" : "checked") +
                         ' data-series="' +
@@ -1289,13 +1313,11 @@
         if (!targets.length) return;
         if (
           targets.some((d) =>
-            db.schedule[d].some(
-              (l) => l.name === name && l.from === from && l.to === to,
-            ),
+            db.schedule[d].some((l) => from < l.to && to > l.from),
           )
         )
           return alert(
-            "Þessi tími er þegar til á einum af völdum dögum. Breyttu dagavalinu.",
+            "Tíminn skarast við annan tíma á einum af völdum dögum. Breyttu dagavalinu.",
           );
         const series = uid();
         for (const d of targets)
@@ -1333,14 +1355,30 @@
         }
         return 0;
       }
+      let attendancePanel = null;
+      function dailySteps() {
+        const lessons = lessonsForCurrentDay();
+        if (
+          attendancePanel &&
+          db.attendanceConfig?.[dayIndex(current)]?.enabled
+        )
+          lessons.unshift({ attendance: true });
+        return lessons;
+      }
+      function workingStudents() {
+        return activeStudents().filter(
+          (s) =>
+            !attendancePanel || db.attendance?.[current]?.[s.id] !== "leave",
+        );
+      }
       function renderToday() {
         date.value = current;
         dateLabel.classList.toggle("away", current !== todayIso());
         dateLabel.textContent =
           (current === todayIso() ? "" : "Annar dagur · ") + pretty(current);
         const host = todayHost,
-          lessons = lessonsForCurrentDay(),
-          studs = activeStudents()
+          lessons = dailySteps(),
+          studs = workingStudents()
             .slice()
             .sort((a, b) =>
               a.name.localeCompare(b.name, "is", { sensitivity: "base" }),
@@ -1355,7 +1393,13 @@
           manualLessonIndex < 0 ||
           manualLessonIndex >= lessons.length
         )
-          manualLessonIndex = defaultLessonIndex(lessons);
+          manualLessonIndex = lessons[0]?.attendance
+            ? attendancePanel.defaultStep(lessons.slice(1))
+            : defaultLessonIndex(lessons);
+        if (lessons[manualLessonIndex]?.attendance) {
+          attendancePanel.renderAttendanceStep(lessons.slice(1));
+          return;
+        }
         const l = lessons[manualLessonIndex],
           items = l.items || [],
           r = db.records[current]?.[l.id] || { done: {} },
@@ -1410,13 +1454,25 @@
       }
       function updateJump() {
         const host = document.getElementById("jump");
-        const lessons = lessonsForCurrentDay();
+        if (!host) return;
+        const lessons = dailySteps();
         host.innerHTML = lessons
           .map((l, i) => {
+            if (l.attendance)
+              return (
+                '<button class="btn ' +
+                (i === manualLessonIndex ? "primary" : "") +
+                '" data-jump="0">Mæting<small>' +
+                activeStudents().filter((s) => db.attendance?.[current]?.[s.id])
+                  .length +
+                " af " +
+                activeStudents().length +
+                " skráð</small></button>"
+              );
             const done = db.records[current]?.[l.id]?.done;
             let n = 0,
               total = 0;
-            for (const st of activeStudents())
+            for (const st of workingStudents())
               for (const it of l.items || [])
                 if (it.scope !== "student" || it.studentId === st.id) {
                   total++;
@@ -1685,6 +1741,12 @@
             ) {
               const before = db;
               db = x;
+              if (attendancePanel) {
+                db.attendance ??= {};
+                db.attendanceConfig = Object.fromEntries(
+                  days.map((_, i) => [i, { enabled: true }]),
+                );
+              }
               if (!save()) {
                 db = before;
                 return;
